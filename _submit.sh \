@@ -1,0 +1,58 @@
+[1mdiff --git a/posydon/popsyn/binarypopulation.py b/posydon/popsyn/binarypopulation.py[m
+[1mindex e3a460068..ae1c86bc7 100644[m
+[1m--- a/posydon/popsyn/binarypopulation.py[m
+[1m+++ b/posydon/popsyn/binarypopulation.py[m
+[36m@@ -71,6 +71,8 @@[m [msaved_ini_parameters = ['metallicity',[m
+                    'secondary_mass_scheme',[m
+                    'secondary_mass_min',[m
+                    'secondary_mass_max',[m
+[32m+[m[32m                   'moe_q_min',[m
+[32m+[m[32m                   'moe_all_binaries',[m
+                    'orbital_scheme',[m
+                    'orbital_period_scheme',[m
+                    'orbital_period_min',[m
+[1mdiff --git a/posydon/popsyn/independent_sample.py b/posydon/popsyn/independent_sample.py[m
+[1mindex 16dd4f1cf..fa227a0b9 100644[m
+[1m--- a/posydon/popsyn/independent_sample.py[m
+[1m+++ b/posydon/popsyn/independent_sample.py[m
+[36m@@ -52,16 +52,25 @@[m [mdef generate_independent_samples(orbital_scheme='period', **kwargs):[m
+ [m
+     if use_Moe_17_PsandQs(orbital_scheme=orbital_scheme, **kwargs): # pragma: no cover[m
+     # this requires an integration test with actual external datafiles. No unit test[m
+[31m-        # initialize generator for Moe+17-PsandQs[m
+[31m-        if _gen_Moe_17_PsandQs is None:[m
+[32m+[m[32m        if orbital_scheme != 'period':[m
+[32m+[m[32m            raise ValueError("Moe+17-PsandQs requires orbital_scheme='period'")[m
+[32m+[m[32m        # Reuse tables only when their construction settings match. The RNG[m
+[32m+[m[32m        # belongs to the current population, not to the cached tables.[m
+[32m+[m[32m        table_config = tuple(kwargs.get(key, default) for key, default in [[m
+[32m+[m[32m            ('n_M1', 101), ('n_logP', 158), ('n_q', 91), ('n_e', 200),[m
+[32m+[m[32m            ('orbital_period_min', 1.412), ('orbital_period_max', 1e8),[m
+[32m+[m[32m            ('moe_q_min', 0.1), ('secondary_mass_min', None),[m
+[32m+[m[32m            ('secondary_mass_max', None)])[m
+[32m+[m[32m        if (_gen_Moe_17_PsandQs is None[m
+[32m+[m[32m                or getattr(_gen_Moe_17_PsandQs, '_table_config', None) != table_config):[m
+             _gen_Moe_17_PsandQs = Moe_17_PsandQs(**kwargs)[m
+[31m-        # use same defaults as generate_primary_masses[m
+[31m-        M1_min = kwargs.get("primary_mass_min", 7)[m
+[31m-        M1_max = kwargs.get("primary_mass_max", 120)[m
+[32m+[m[32m            _gen_Moe_17_PsandQs._table_config = table_config[m
+[32m+[m[32m        _gen_Moe_17_PsandQs.RNG = kwargs.get('RNG', np.random.default_rng())[m
+         # generate samples[m
+         m2_set, orbital_scheme_set, eccentricity_set, metallicity_set\[m
+[31m-         = _gen_Moe_17_PsandQs(m1_set, M_min=M1_min, M_max=M1_max,[m
+[31m-                               all_binaries=False)[m
+[32m+[m[32m         = _gen_Moe_17_PsandQs([m
+[32m+[m[32m             m1_set,[m
+[32m+[m[32m             all_binaries=kwargs.get('moe_all_binaries', False))[m
+ [m
+         ecc_scheme = kwargs.get('eccentricity_scheme', 'zero')[m
+         if ecc_scheme != 'Moe+17-PsandQs':[m
+[36m@@ -69,6 +78,7 @@[m [mdef generate_independent_samples(orbital_scheme='period', **kwargs):[m
+             # set value of eccentricity_scheme[m
+             kwargs['eccentricity_scheme'] = ecc_scheme[m
+             eccentricity_set = generate_eccentricities(**kwargs)[m
+[32m+[m[32m            eccentricity_set[np.isnan(m2_set)] = np.nan[m
+     else:[m
+ [m
+         # Generate secondary masses[m

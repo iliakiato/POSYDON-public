@@ -127,6 +127,11 @@ def get_mass_ratio_pdf(kwargs):
         )
         q_pdf = lambda q, m1=None: q_dist.pdf(q)
 
+    elif kwargs['secondary_mass_scheme'] == 'Moe+17-PsandQs':
+        raise NotImplementedError(
+            "Moe+17-PsandQs requires its correlated joint distribution for "
+            "normalization; the independent mass-ratio PDF is not supported.")
+
     else:
         # default to a flat distribution
         Pwarn("The secondary_mass_scheme is not defined use a flat mass ratio "

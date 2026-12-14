@@ -20,7 +20,7 @@ __authors__ = [
 
 
 import numpy as np
-from scipy.integrate import newton_cotes, quad
+from scipy.integrate import cumulative_trapezoid, newton_cotes, quad
 
 
 class Moe_17_PsandQs():
@@ -95,7 +95,8 @@ class Moe_17_PsandQs():
         return ret
 
     def __init__(self, n_M1=101, n_logP=158, n_q=91, n_e=200,
-                 orbital_period_min=1.412, orbital_period_max=1e8, **kwargs):
+                 orbital_period_min=1.412, orbital_period_max=1e8, 
+                 moe_q_min=0.1, secondary_mass_min=None, secondary_mass_max=None, **kwargs):
         """Initializing the class.
 
         Parameters
@@ -114,6 +115,23 @@ class Moe_17_PsandQs():
         self.numq = n_q
         self.nume = n_e
 
+        if not np.isfinite(moe_q_min) or not 0.0 < moe_q_min <= 0.1:
+            raise ValueError("moe_q_min must satisfy 0 < moe_q_min <= 0.1")
+        if (not np.isfinite(orbital_period_min)
+                or not np.isfinite(orbital_period_max)
+                or not 0 < orbital_period_min < orbital_period_max):
+            raise ValueError("Require 0 < orbital_period_min < orbital_period_max")
+        for name, value in [('secondary_mass_min', secondary_mass_min),
+                            ('secondary_mass_max', secondary_mass_max)]:
+            if value is not None and (not np.isfinite(value) or value <= 0):
+                raise ValueError(f"{name} must be positive and finite")
+        if (secondary_mass_min is not None and secondary_mass_max is not None
+                and secondary_mass_min >= secondary_mass_max):
+            raise ValueError("secondary_mass_min must be less than secondary_mass_max")
+        self.moe_q_min = float(moe_q_min)
+        self.secondary_mass_min = secondary_mass_min
+        self.secondary_mass_max = secondary_mass_max
+
         self.RNG = kwargs.get('RNG', np.random.default_rng())
 
         # ranges where M+D17 has statistics corrected for selection effects:
@@ -123,7 +141,7 @@ class Moe_17_PsandQs():
         self.logPv = np.linspace(np.log10(orbital_period_min),
                                  np.log10(orbital_period_max),
                                  self.numlogP)
-        # 0.10 < q < 1.00 with self.numq steps
+        # 0.10 < q < 1.00 with self.numq steps 
         self.qv = np.linspace(0.1, 1.0, self.numq)
         # 0.0001 < e < 0.9901 with self.nume steps
         # Maxwell Moe: set minimum to non-zero value to avoid numerical errors
@@ -132,6 +150,13 @@ class Moe_17_PsandQs():
         # Frequency of companions with q > 0.1 per decade of orbital period.
         # Bottom panel in Fig. 36 of M+D17
         self.flogP_sq = np.zeros([self.numlogP, self.numM1])
+        # Keep the upstream construction for the default mode. The opt-in
+        # extension uses analytic integrals of the same fitted power laws.
+        self.gamma_small = np.zeros_like(self.flogP_sq)
+        self.gamma_large = np.zeros_like(self.flogP_sq)
+        self.twin_fraction = np.zeros_like(self.flogP_sq)
+        self.q_density_at_0p1 = np.zeros_like(self.flogP_sq)
+        self.q_integral_reference = np.zeros_like(self.flogP_sq)
         # Given M1 and P, the cumulative distribution of mass ratios q
         self.cumqdist = np.zeros([self.numq, self.numlogP, self.numM1])
         # Given M1 and P, the cumulative distribution of eccentricities e
@@ -272,6 +297,11 @@ class Moe_17_PsandQs():
                 # Given M1 and P, q_factor is the ratio of all binaries
                 # 0.1 < q < 1.0 to those with 0.3 < q < 1.0
                 q_factor = self._idl_tabulate(self.qv, fq)
+                self.gamma_small[j,i] = gs
+                self.gamma_large[j,i] = gl
+                self.twin_fraction[j,i] = Ftwin
+                self.q_density_at_0p1[j,i] = fq[0]
+                self.q_integral_reference[j,i] = q_factor
                 # Given M1 & P, calculate power-law slope eta of eccentricity
                 # distribution
                 if(mylogP >= 0.7):
@@ -360,12 +390,134 @@ class Moe_17_PsandQs():
                              - self.flogP_sq[0,i] * self.probbin[0,i])
             # Normalize so that max(cumPbindist) = total binary star fraction
             # (NOT 1)
-            mycumPbindist = (mycumPbindist / np.max(mycumPbindist)
-                             * self._idl_tabulate(self.logPv,
-                                                  self.flogP_sq[:,i]
-                                                  *self.probbin[:,i]))
+            if np.max(mycumPbindist) > 0:
+                mycumPbindist = (mycumPbindist / np.max(mycumPbindist)
+                                * self._idl_tabulate(self.logPv,
+                                                    self.flogP_sq[:,i]
+                                                    *self.probbin[:,i]))
             # save to grid
             self.cumPbindist[:,i] = mycumPbindist
+
+        # Binary occurrence is separate from the extended joint shape.
+        # In all-binary mode these values do not determine whether a binary
+        # is drawn. They retain the original occurrence convention otherwise.
+        self.reference_binary_fraction = self.cumPbindist[-1].copy()
+        if self.moe_q_min < 0.1:
+            self._extend_mass_ratios()
+
+    @staticmethod
+    def _power_integral(lower, upper, gamma):
+        """Integral of x**gamma dx, including the gamma=-1 logarithmic limit."""
+        exponent = gamma + 1.0
+        logarithmic = np.abs(exponent) < 1e-12
+        safe_exponent = np.where(logarithmic, 1.0, exponent)
+        log_ratio = np.log(np.asarray(upper)/lower)
+        result = (lower**exponent*np.expm1(exponent*log_ratio)
+                  / safe_exponent)
+        return np.where(logarithmic, log_ratio, result)
+
+    def _extend_mass_ratios(self):
+        """Extend the same piecewise power laws with analytic integrals in dq.
+
+        In the opt-in mode, integrate both original branches and twins
+        consistently, rather than using the uniform-grid cumulative sum on
+        a nonuniform grid. The old numerical construction is retained when
+        moe_q_min=0.1. The fitted slopes and twin prescription are unchanged.
+        """
+        n_low = int(np.ceil(64*np.log10(0.1/self.moe_q_min))) + 1
+        low_q = np.geomspace(self.moe_q_min, 0.1, n_low)
+        old_reference = self.q_integral_reference.copy()
+        self.qv = np.unique(np.concatenate((low_q[:-1], self.qv, [.3, .95])))
+        self.numq = len(self.qv)
+        gs, gl, twin = self.gamma_small, self.gamma_large, self.twin_fraction
+        smooth = (1-twin)/self._power_integral(.3, 1., gl)
+        at_break = smooth*.3**gl
+
+        def integral_to(q):
+            return (at_break*.3*self._power_integral(
+                        self.moe_q_min/.3, np.minimum(q, .3)/.3, gs)
+                    + smooth*self._power_integral(.3, np.maximum(q, .3), gl)
+                    + twin*np.clip((q-.95)/.05, 0., 1.))
+
+        total_integral = integral_to(1.)
+        tail_integral = integral_to(.1)
+        self.q_integral_reference = total_integral-tail_integral
+        self.q_density_at_0p1 = at_break*(.1/.3)**gs
+        self.cumqdist = integral_to(self.qv[:, None, None])/total_integral
+        self.flogP_sq *= total_integral/old_reference
+        period_cdf = cumulative_trapezoid(
+            self.flogP_sq*self.probbin, self.logPv, axis=0, initial=0)
+        normalized = np.divide(period_cdf, period_cdf[-1],
+                               out=np.zeros_like(period_cdf),
+                               where=period_cdf[-1] > 0)
+        self.cumPbindist = normalized*self.reference_binary_fraction
+
+    def _q_cdf_at(self, q, mass_index):
+        """Interpolate the q CDF for all periods at one primary-mass node."""
+        if q <= self.qv[0]:
+            return np.zeros(self.numlogP)
+        if q >= self.qv[-1]:
+            return np.ones(self.numlogP)
+        upper = np.searchsorted(self.qv, q, side='right')
+        weight = (q-self.qv[upper-1])/(self.qv[upper]-self.qv[upper-1])
+        return ((1-weight)*self.cumqdist[upper-1,:,mass_index]
+                + weight*self.cumqdist[upper,:,mass_index])
+
+    def _sample_joint(self, M1s, M_min, all_binaries):
+        """Condition the joint distribution on secondary-mass bounds.
+
+        Periods are reweighted by the retained q mass before q is drawn.
+        Truncating only q after drawing a period would change the joint law.
+        """
+        M2s, periods, es, Zs = [], [], [], []
+        for M1 in M1s:
+            if not np.isfinite(M1) or M1 <= 0:
+                raise ValueError("Primary masses must be positive and finite")
+            indM1 = int(np.argmin(np.abs(M1-self.M1v)))
+            q_low = self.qv[0]
+            if self.secondary_mass_min is not None:
+                q_low = max(q_low, self.secondary_mass_min/M1)
+            elif self.moe_q_min < 0.1 or M1 < 0.8:
+                q_low = max(q_low, M_min/M1)
+            q_high = min(1.0, (self.secondary_mass_max/M1
+                              if self.secondary_mass_max is not None else 1.0))
+            if q_low >= q_high:
+                raise ValueError(f"No allowed secondary-mass range for M1={M1}")
+            cdf_low = self._q_cdf_at(q_low, indM1)
+            cdf_high = self._q_cdf_at(q_high, indM1)
+            retained = np.maximum(cdf_high-cdf_low, 0)
+            period_weights = (self.flogP_sq[:,indM1]
+                              * self.probbin[:,indM1] * retained)
+            cum_period = cumulative_trapezoid(
+                period_weights, self.logPv, initial=0)
+            if not np.isfinite(cum_period[-1]) or cum_period[-1] <= 0:
+                raise ValueError(f"Zero joint probability for M1={M1}")
+            cum_period /= cum_period[-1]
+            binfrac = 1.0 if all_binaries else self.reference_binary_fraction[indM1]
+            if not all_binaries and M1 <= 0.8:
+                binfrac *= np.interp(np.log10(M1), np.log10([M_min, 0.8]),
+                                     [0.0, 1.0])
+            if not 0 <= binfrac <= 1:
+                raise ValueError("Original Moe binary fraction is outside [0,1]; "
+                                 "use moe_all_binaries=True for conditional binary sampling")
+            draw = self.RNG.random()
+            if draw < binfrac:
+                logP = np.interp(draw/binfrac, cum_period, self.logPv)
+                indP = int(np.argmin(np.abs(logP-self.logPv)))
+                ecc = np.interp(self.RNG.random(),
+                                self.cumedist[:,indP,indM1], self.ev)
+                u_q = cdf_low[indP] + self.RNG.random()*retained[indP]
+                q = np.interp(u_q, self.cumqdist[:,indP,indM1], self.qv)
+                # Remove floating-point endpoint excursions only.
+                q = np.clip(q, q_low, q_high)
+            else:
+                q, logP, ecc = np.nan, np.nan, np.nan
+            M2s.append(M1*q)
+            periods.append(10**logP)
+            es.append(ecc)
+            Zs.append(0.02*10**(-2.3+(0.176+2.3)*self.RNG.random()))
+        return tuple(np.asarray(values) for values in (M2s, periods, es, Zs))
+
 
     def __repr__(self): # pragma: no cover
         return ("Moe and Di Stefano 2017 distributions on a grid of "
@@ -401,6 +553,9 @@ class Moe_17_PsandQs():
                 - the metallicity
         """
         M1s = np.atleast_1d(M1)
+        if (self.moe_q_min < 0.1 or self.secondary_mass_min is not None
+                or self.secondary_mass_max is not None):
+            return self._sample_joint(M1s, M_min, all_binaries)
         M2s = []
         logPs = []
         es = []
@@ -434,6 +589,13 @@ class Moe_17_PsandQs():
             myrand = self.RNG.random()
             # If random number < binary star fraction, generate a binary
             if(myrand < mybinfrac):
+                # Given myrand, select P and corresponding index in logPv
+                period_cdf = mycumPbindist()
+                if all_binaries:
+                    if np.max(period_cdf) <= 0:
+                        raise ValueError(f"Zero joint probability for M1={M1}")
+                    period_cdf = period_cdf/np.max(period_cdf)
+                mylogP = np.interp(myrand, period_cdf, self.logPv)
                 # Given myrand, select P and corresponding index in logPv
                 mylogP = np.interp(myrand, mycumPbindist(), self.logPv)
                 indlogP = np.flatnonzero(abs(mylogP-self.logPv)

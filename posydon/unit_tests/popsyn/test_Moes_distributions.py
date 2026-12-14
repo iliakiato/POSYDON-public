@@ -23,7 +23,7 @@ class TestElements:
         elements = ['Moe_17_PsandQs', '__authors__',
                     '__builtins__', '__cached__', '__doc__', '__file__',
                     '__loader__', '__name__', '__package__', '__spec__',
-                    'np', 'newton_cotes', 'quad']
+                    'np', 'newton_cotes', 'quad', 'cumulative_trapezoid']
         totest_elements = set(dir(totest))
         missing_in_test = set(elements) - totest_elements
         assert len(missing_in_test) == 0, "There are missing objects in "\

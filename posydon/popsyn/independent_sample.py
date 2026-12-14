@@ -52,16 +52,25 @@ def generate_independent_samples(orbital_scheme='period', **kwargs):
 
     if use_Moe_17_PsandQs(orbital_scheme=orbital_scheme, **kwargs): # pragma: no cover
     # this requires an integration test with actual external datafiles. No unit test
-        # initialize generator for Moe+17-PsandQs
-        if _gen_Moe_17_PsandQs is None:
+        if orbital_scheme != 'period':
+            raise ValueError("Moe+17-PsandQs requires orbital_scheme='period'")
+        # Reuse tables only when their construction settings match. The RNG
+        # belongs to the current population, not to the cached tables.
+        table_config = tuple(kwargs.get(key, default) for key, default in [
+            ('n_M1', 101), ('n_logP', 158), ('n_q', 91), ('n_e', 200),
+            ('orbital_period_min', 1.412), ('orbital_period_max', 1e8),
+            ('moe_q_min', 0.1), ('secondary_mass_min', None),
+            ('secondary_mass_max', None)])
+        if (_gen_Moe_17_PsandQs is None
+                or getattr(_gen_Moe_17_PsandQs, '_table_config', None) != table_config):
             _gen_Moe_17_PsandQs = Moe_17_PsandQs(**kwargs)
-        # use same defaults as generate_primary_masses
-        M1_min = kwargs.get("primary_mass_min", 7)
-        M1_max = kwargs.get("primary_mass_max", 120)
+            _gen_Moe_17_PsandQs._table_config = table_config
+        _gen_Moe_17_PsandQs.RNG = kwargs.get('RNG', np.random.default_rng())
         # generate samples
         m2_set, orbital_scheme_set, eccentricity_set, metallicity_set\
-         = _gen_Moe_17_PsandQs(m1_set, M_min=M1_min, M_max=M1_max,
-                               all_binaries=False)
+         = _gen_Moe_17_PsandQs(
+             m1_set,
+             all_binaries=kwargs.get('moe_all_binaries', False))
 
         ecc_scheme = kwargs.get('eccentricity_scheme', 'zero')
         if ecc_scheme != 'Moe+17-PsandQs':
@@ -69,6 +78,7 @@ def generate_independent_samples(orbital_scheme='period', **kwargs):
             # set value of eccentricity_scheme
             kwargs['eccentricity_scheme'] = ecc_scheme
             eccentricity_set = generate_eccentricities(**kwargs)
+            eccentricity_set[np.isnan(m2_set)] = np.nan
     else:
 
         # Generate secondary masses

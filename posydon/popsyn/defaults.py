@@ -54,6 +54,10 @@ default_kwargs = {
     'secondary_mass_min': 0.35,
     'secondary_mass_max': 120.0,
 
+    # Correlated Moe+17 distribution; the extension is opt-in.
+    'moe_q_min': 0.1,
+    'moe_all_binaries': False,
+
     #Binary fraction
     'binary_fraction_const' : 1,
     'binary_fraction_scheme' : 'const',

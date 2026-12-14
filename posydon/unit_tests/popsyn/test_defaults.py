@@ -59,6 +59,8 @@ class TestElements:
             'secondary_mass_scheme',
             'secondary_mass_min',
             'secondary_mass_max',
+            'moe_q_min',
+            'moe_all_binaries',
             'binary_fraction_const',
             'binary_fraction_scheme'
         ]
