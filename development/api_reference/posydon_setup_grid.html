@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>posydon_setup_grid &mdash; posydon 0.1.dev370+ge60fa53e4 documentation</title>
+  <title>posydon_setup_grid &mdash; posydon 0.1.dev374+ga24ab8278 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=9430f4b5" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9102184b"></script>
+      <script src="../_static/documentation_options.js?v=ca1c41dd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script crossorigin="anonymous" integrity="sha256-Ae2Vz/4ePdIu6ZyI/5ZGsYnb+m0JlOmKPjt6XZ9JJkA=" src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.4/require.min.js"></script>
@@ -87,6 +87,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#posydon_setup_grid.find_inlist_from_scenario"><code class="docutils literal notranslate"><span class="pre">find_inlist_from_scenario()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#posydon_setup_grid.make_executables"><code class="docutils literal notranslate"><span class="pre">make_executables()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#posydon_setup_grid.parse_commandline"><code class="docutils literal notranslate"><span class="pre">parse_commandline()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#posydon_setup_grid.subprocessPopen_call"><code class="docutils literal notranslate"><span class="pre">subprocessPopen_call()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="posydon_setup_pipeline.html">posydon_setup_pipeline</a></li>
@@ -166,6 +167,15 @@ with this grid</p>
 <dt class="sig sig-object py" id="posydon_setup_grid.find_inlist_from_scenario">
 <span class="sig-prename descclassname"><span class="pre">posydon_setup_grid.</span></span><span class="sig-name descname"><span class="pre">find_inlist_from_scenario</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">gitcommit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">system_type</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/posydon_setup_grid.html#find_inlist_from_scenario"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#posydon_setup_grid.find_inlist_from_scenario" title="Link to this definition"></a></dt>
 <dd><p>Dynamically find the inlists the user wants to from the supplied info</p>
+<p>The scenario’s inlists are stored under <cite>*_scenario</cite> keys of
+<cite>mesa_inlists</cite>, and never under <cite>*_user</cite> keys, so the user inlists given in
+the .ini are kept in every scenario. <cite>construct_static_inlist</cite> merges the
+inlists in dictionary order (later keys win), so the resulting layering is</p>
+<blockquote>
+<div><p><a href="#id1"><span class="problematic" id="id2">*</span></a>_mesa_defaults -&gt; <a href="#id3"><span class="problematic" id="id4">*</span></a>_posydon_defaults -&gt; <a href="#id5"><span class="problematic" id="id6">*</span></a>_scenario -&gt; <a href="#id7"><span class="problematic" id="id8">*</span></a>_user</p>
+</div></blockquote>
+<p>For star formation (and single-star grids) a list is read as one inlist
+per step and a string is layered onto every step.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -187,6 +197,12 @@ with this grid</p>
 <dt class="sig sig-object py" id="posydon_setup_grid.parse_commandline">
 <span class="sig-prename descclassname"><span class="pre">posydon_setup_grid.</span></span><span class="sig-name descname"><span class="pre">parse_commandline</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/posydon_setup_grid.html#parse_commandline"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#posydon_setup_grid.parse_commandline" title="Link to this definition"></a></dt>
 <dd><p>Parse the arguments given on the command-line.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="posydon_setup_grid.subprocessPopen_call">
+<span class="sig-prename descclassname"><span class="pre">posydon_setup_grid.</span></span><span class="sig-name descname"><span class="pre">subprocessPopen_call</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/posydon_setup_grid.html#subprocessPopen_call"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#posydon_setup_grid.subprocessPopen_call" title="Link to this definition"></a></dt>
+<dd><p>Wrapper for subprocess.Popen. The output is a proc object</p>
 </dd></dl>
 
 </section>
@@ -214,7 +230,7 @@ with this grid</p>
   </div>
   <div class="rst-versions" data-toggle="rst-versions" role="note" aria-label="versions">
     <span class="rst-current-version" data-toggle="rst-current-version">
-      Version: 0.1.dev370+ge60fa53e4
+      Version: 0.1.dev374+ga24ab8278
       <span class="fa fa-caret-down"></span>
     </span>
     <div class="rst-other-versions">
